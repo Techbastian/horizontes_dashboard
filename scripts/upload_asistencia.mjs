@@ -76,6 +76,11 @@ const RENOMBRE_COLUMNAS = {
   // 09/09, como en la hoja Junior. Sin esto se descartaban sus 40 celdas.
   'Mentoria 5 26/09/26': 'Mentoria 5 02/09/26',
   'Mentoria 6  16/09/26': 'Mentoria 6  09/09/26',
+  // Matriz del 2026-10-29. La hoja Senior dejó de llamar "Cafe 3 entregable" a
+  // su sexto entregable y ahora lo encabeza "Entregable 6", ya con las entregas
+  // tardías (de 1 a 24). Es el mismo entregable —confirmado por el usuario—: sin
+  // esto entraba como un séptimo y el del Café 3 se quedaba en 1/43.
+  'Entregable 6': 'Entregable 6 (Café 3)',
 };
 
 const { url, key } = credencialesServicio();
@@ -92,6 +97,12 @@ const OBS_HUERFANAS = new Map(); // "hoja|columna" → n
 // filtro por `sesionesPorGrupo` más abajo). Se listan para que la decisión sea
 // visible y no un descarte silencioso.
 const SESIONES_DESCARTADAS = [];
+// Casillas cuya columna de observaciones SÍ existe en la hoja pero viene vacía,
+// mientras la base guarda una excusa. Se conserva (puede venir de la app) salvo
+// que la casilla diga que la persona SÍ asistió: ahí son dos señales a la vez —
+// la matriz quitó la excusa y corrigió el no→sí— y dejarla mostraría un "se le
+// envió mensaje" junto a una asistencia (matriz del 2026-10-30: 6 casos).
+const EXCUSAS_RETIRADAS = [];
 
 // ── Parseo de una hoja de seguimiento ──────────────────────────────────────
 // ¿La actividad todavía no ha ocurrido? Comparación por cadena 'YYYY-MM-DD'
@@ -226,7 +237,9 @@ function parseSeguimiento(wb, sheetName, grupo) {
       if (/^observaci/i.test(col)) {
         // Se resuelve al final de la fila: una observación puede referirse a una
         // actividad cuya columna todavía no se ha leído.
-        if (val) observacionesPendientes.push({ col, val, anterior: lastActivity });
+        // También las vacías: saber que la hoja SÍ tiene columna de excusas para
+        // esa actividad distingue "la matriz la borró" de "nunca la tuvo".
+        observacionesPendientes.push({ col, val, anterior: lastActivity });
       // Anclado al principio: sin el `^`, "Ponderado entregables 25%" también
       // entraba y creaba una actividad falsa por persona con el ponderado (0.35)
       // leído como asistencia. "Cafe 3 entregable" no necesita la excepción
@@ -262,12 +275,15 @@ function parseSeguimiento(wb, sheetName, grupo) {
     for (const o of observacionesPendientes) {
       const destino = actividadDeObservacion(o.col) || o.anterior;
       const k = `${sheetName}|${o.col}`;
-      if (destino) {
+      if (destino && !String(o.val ?? '').trim()) {
+        destino.columnaObs = true;
+      } else if (destino) {
+        destino.columnaObs = true;
         destino.observacion = String(o.val).trim();
         const prev = OBS_MAPEO.get(k) || { actividad: destino.actividad, n: 0 };
         prev.n++;
         OBS_MAPEO.set(k, prev);
-      } else {
+      } else if (String(o.val ?? '').trim()) {
         OBS_HUERFANAS.set(k, (OBS_HUERFANAS.get(k) || 0) + 1);
       }
     }
@@ -429,7 +445,7 @@ async function main() {
   let filasPrevias = [];
   for (let desde = 0; ; desde += 1000) {
     const { data, error } = await supabase.from('session_attendance')
-      .select('candidate_id,grupo,tipo,fecha,actividad,observacion').eq('cohort_id', cohortId).range(desde, desde + 999);
+      .select('candidate_id,grupo,tipo,fecha,actividad,observacion,asistio').eq('cohort_id', cohortId).range(desde, desde + 999);
     if (error) throw new Error(`No se pudo leer session_attendance: ${error.message}`);
     filasPrevias = filasPrevias.concat(data || []);
     if ((data || []).length < 1000) break;
@@ -552,6 +568,11 @@ async function main() {
         return;
       }
       const actividad = nombreDeActividad(grupo, tipo, a.fecha, candidateId, a.actividad);
+      const obsExcel = tipo === 'cafe' ? (cafeMotivos[a.num] || a.observacion) : a.observacion;
+      const obsBase = obsPrevia.get(`${grupo}|${tipo}|${actividad}|${candidateId}`);
+      const retirada = !obsExcel && obsBase && a.columnaObs;
+      const borrar = retirada && a.asistio === true;
+      if (retirada) EXCUSAS_RETIRADAS.push({ name: p.name, grupo, tipo, actividad, fecha: a.fecha, asistio: a.asistio, obs: obsBase, borrar });
       plan.attendanceRows.push({
         cohort_id: cohortId, candidate_id: candidateId, grupo,
         tipo,
@@ -564,9 +585,7 @@ async function main() {
         asistio: esFutura(a.fecha) ? null : a.asistio,
         // Si el Excel no trae excusa para esta casilla, se conserva la que ya
         // hubiera (normalmente capturada desde la app) en vez de borrarla.
-        observacion: (tipo === 'cafe' ? (cafeMotivos[a.num] || a.observacion) : a.observacion)
-          || obsPrevia.get(`${grupo}|${tipo}|${actividad}|${candidateId}`)
-          || null,
+        observacion: obsExcel || (borrar ? null : obsBase) || null,
       });
     });
     push('sesion', p.sesiones); push('cafe', p.cafes);
@@ -659,6 +678,33 @@ async function main() {
     }
   }
 
+  // Contraste del plan contra lo que ya está en la base, por la MISMA clave del
+  // upsert. Desde agosto casi todo entra por la app y la matriz llega después
+  // coincidiendo: lo que importa de cada corrida es qué cambia, no cuántas filas
+  // se reescriben. Se imprime siempre, por actividad.
+  const previaPorClave = new Map(filasPrevias.map(r => [`${r.grupo}|${r.tipo}|${r.actividad}|${r.candidate_id}`, r]));
+  const cambios = new Map(); // actividad → { nuevas, difieren, ejemplos }
+  for (const r of plan.attendanceRows) {
+    const previa = previaPorClave.get(`${r.grupo}|${r.tipo}|${r.actividad}|${r.candidate_id}`);
+    const esNueva = !previa;
+    if (!esNueva && previa.asistio === r.asistio && (previa.observacion ?? null) === (r.observacion ?? null)) continue;
+    if (esNueva && r.asistio === null && !r.observacion) continue; // casilla vacía nueva: no cambia ningún cálculo
+    const k = `${r.grupo}|${r.tipo}|${r.fecha ?? '—'}|${r.actividad}`;
+    const v = cambios.get(k) || { nuevas: 0, difieren: 0, ejemplos: [] };
+    if (esNueva) v.nuevas++; else v.difieren++;
+    if (!esNueva && previa.asistio !== r.asistio && v.ejemplos.length < 6) {
+      v.ejemplos.push(`${r.candidate_id.slice(0, 8)} ${previa.asistio} → ${r.asistio}`);
+    }
+    cambios.set(k, v);
+  }
+  console.log(`
+  Cambios frente a la base (filas nuevas con dato / filas que difieren):`);
+  if (!cambios.size) console.log(`       ninguno — la matriz coincide con lo ya cargado`);
+  for (const [k, v] of [...cambios].sort()) {
+    console.log(`       ${k.replaceAll('|', ' · ')}  nuevas ${v.nuevas} / difieren ${v.difieren}`);
+    for (const e of v.ejemplos) console.log(`            ${e}`);
+  }
+
   // Cada fila que NO se guarda con el nombre de su columna del Excel. Es lo que
   // evita la doble fila para una misma actividad, y conviene verlo: si un día
   // aparece un renombre que no tiene sentido, la casilla se está resolviendo mal.
@@ -678,6 +724,15 @@ async function main() {
   if (OBS_HUERFANAS.size) {
     console.log(`  ⚠️  Columnas de observación que no se pudieron ubicar:`);
     for (const [k, n] of OBS_HUERFANAS) console.log(`       ${k.replace('|', ' · ')}  (${n})`);
+  }
+
+  if (EXCUSAS_RETIRADAS.length) {
+    const nBorrar = EXCUSAS_RETIRADAS.filter(e => e.borrar).length;
+    console.log(`
+  Excusas que la base tiene y la matriz dejó en blanco: ${EXCUSAS_RETIRADAS.length} — se borran ${nBorrar} (casilla en "sí"), se conservan ${EXCUSAS_RETIRADAS.length - nBorrar}`);
+    for (const e of [...EXCUSAS_RETIRADAS].sort((a, b) => b.borrar - a.borrar)) {
+      console.log(`       ${e.borrar ? '✂ BORRA ' : '  conserva'} ${e.name} · ${e.grupo} · ${e.actividad} ${e.fecha ?? ''} · asistió=${e.asistio} · "${String(e.obs).slice(0, 60)}"`);
+    }
   }
 
   if (SESIONES_DESCARTADAS.length) {

@@ -11,6 +11,8 @@ import { SIN_CLASIFICAR, contextoAsistencia, excusasDe } from '../lib/retiros';
 // de Conocimiento). Con varios activos, `.eq('status','active').limit(1)` no garantiza
 // cuál devuelve PostgREST y el dashboard podría mostrar los datos del otro programa.
 const PROJECT_SLUG = 'horizontes-senior';
+// Umbral de certificación sobre el "Total ponderado" oficial de la matriz.
+const UMBRAL_CERTIFICACION = 0.7;
 
 // Círculos de Conocimiento es un programa hermano que comparte la tabla `candidates`:
 // la mayoría de sus participantes son postulantes de HS que no quedaron seleccionados.
@@ -597,6 +599,14 @@ export function useApplicationsData() {
     // del bloque `activacion` más abajo.
     const activacion = { total: 0, activos: 0, inactivos: 0, pct: 0 };
     let totalElegidos = 0;
+    // Certificables: activos con el "Total ponderado" de la matriz ≥ 70%. Ese
+    // total es la nota OFICIAL (decisión del usuario, 2026-10-30) y NO el que
+    // calcula src/lib/asistencia.js: el Excel pondera 40/45/15 más bonos de
+    // mentorías, recuperación y tareas, y hasta abonos a mano. Lo copian a
+    // `custom_form_data.total_ponderado` upload_asistencia.mjs y, para Junior x
+    // Círculos, upload_junior_circulos.mjs --solo-ponderados. Va por ruta REAL
+    // (no rutaKPI) para que Junior x Círculos se vea aparte.
+    const certificables = { total: 0, conPonderado: 0, porRuta: {}, umbral: Math.round(UMBRAL_CERTIFICACION * 100) };
     enrollments.forEach(e => {
       const cf = e.custom_form_data || {};
       if (cf.elegido === false) return; // nunca elegido → no cuenta
@@ -609,6 +619,14 @@ export function useApplicationsData() {
       const rutaKpi = rutaKPI(ruta);
       totalElegidos++;
       if (rutaKpi in selActivos) (activo ? selActivos : selInactivos)[rutaKpi]++;
+      if (activo && cf.total_ponderado != null) {
+        certificables.conPonderado++;
+        // Tolerancia por flotantes: el Excel puede guardar 0.7 como 0.69999…
+        if (cf.total_ponderado >= UMBRAL_CERTIFICACION - 1e-9) {
+          certificables.total++;
+          certificables.porRuta[ruta] = (certificables.porRuta[ruta] || 0) + 1;
+        }
+      }
 
       // La Estrategia de Activación fue una fase de ARRANQUE, no un grupo
       // permanente: sus 20 personas migraron a Junior el 23/07 y hoy nadie
@@ -647,6 +665,7 @@ export function useApplicationsData() {
       // Tasa de deserción: sobre el total de seleccionados, que es el universo
       // que pudo desertar. Es el porcentaje que va en la tarjeta de deserción.
       pctDesercion: totalElegidos ? Math.round((totalInactivos / totalElegidos) * 100) : 0,
+      certificables,
     };
 
     // Funnel: Postulados → Elegibles → distribución de seleccionados (Junior incl. Activación, Senior)

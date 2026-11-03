@@ -85,9 +85,12 @@ export default function DashboardPage({ metrics, applications, formationProgress
         </InformeModal>
       )}
 
-      {/* Meta del proyecto — 100 formados */}
+      {/* Meta del proyecto — 100 formados — y, a su lado, cuántos ya certifican */}
       {metrics.seleccionados && (
-        <MetaCard seleccionados={metrics.seleccionados} onNavigate={() => navigate('/formacion')} />
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16, alignItems: 'stretch' }}>
+          <MetaCard seleccionados={metrics.seleccionados} onNavigate={() => navigate('/formacion')} />
+          <CertificablesCard seleccionados={metrics.seleccionados} onNavigate={() => navigate('/formacion')} />
+        </div>
       )}
 
       {/* KPI Cards */}
@@ -702,6 +705,70 @@ function MetaCard({ seleccionados, onNavigate }) {
         <div style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--text-muted)' }}>
           Mientras se mantengan ≥ {META} activos, la meta es alcanzable →
         </div>
+      </div>
+    </div>
+  );
+}
+
+// Certificables: activos cuyo "Total ponderado" de la matriz (la nota oficial,
+// con sus bonos) es ≥ 70%. El conteo vive en useApplicationsData; aquí solo se
+// pinta, contra los activos y contra la meta de 100.
+function CertificablesCard({ seleccionados, onNavigate }) {
+  const META = 100;
+  const c = seleccionados.certificables || { total: 0, conPonderado: 0, porRuta: {}, umbral: 70 };
+  const activos = seleccionados.totalActivos || 0;
+  const cubierta = c.total >= META;
+  const sinPonderado = activos - c.conPonderado;
+  const pctActivos = activos ? Math.round((c.total / activos) * 100) : 0;
+  const colorRuta = { Senior: 'var(--accent-teal)', Junior: 'var(--accent-violet)', 'Junior x Círculos': 'var(--accent-amber)' };
+  const rutas = Object.entries(c.porRuta).sort((a, b) => b[1] - a[1]);
+
+  return (
+    <div
+      className="card"
+      onClick={onNavigate}
+      style={{
+        cursor: 'pointer',
+        background: 'linear-gradient(135deg, rgba(16,185,129,0.07), rgba(13,148,136,0.05))',
+        borderColor: cubierta ? 'rgba(16,185,129,0.28)' : 'rgba(245,158,11,0.30)',
+        display: 'flex', flexDirection: 'column',
+      }}
+    >
+      <div>
+        <div style={{ fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--accent-emerald)', fontWeight: 700 }}>
+          🎓 Certificables
+        </div>
+        <div className="card-title" style={{ marginTop: 4 }}>Ponderado acumulado ≥ {c.umbral}%</div>
+        <div className="card-subtitle">Activos con el total ponderado de la matriz maestra (incluye bonos) en {c.umbral}% o más.</div>
+      </div>
+
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginTop: 18, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 64, fontWeight: 900, lineHeight: 1, color: cubierta ? 'var(--accent-emerald)' : 'var(--accent-amber)' }}>{c.total}</span>
+        <span style={{ fontSize: 20, fontWeight: 700, color: 'var(--text-muted)' }}>/ {activos} activos</span>
+        <span style={{ marginLeft: 'auto', fontSize: 13, color: 'var(--text-muted)' }}>{pctActivos}% de los activos</span>
+      </div>
+
+      <div style={{
+        alignSelf: 'flex-start', marginTop: 16,
+        padding: '6px 14px', borderRadius: 'var(--radius-full)', fontSize: 13, fontWeight: 700,
+        background: cubierta ? 'var(--accent-emerald-dim)' : 'var(--accent-amber-dim)',
+        color: cubierta ? 'var(--accent-emerald)' : 'var(--accent-amber)',
+        border: `1px solid ${cubierta ? 'rgba(16,185,129,0.3)' : 'rgba(245,158,11,0.3)'}`,
+      }}>
+        {cubierta ? `✓ Meta de ${META} cubierta · +${c.total - META}` : `⚠ Faltan ${META - c.total} para la meta de ${META}`}
+      </div>
+
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginTop: 'auto', paddingTop: 14, borderTop: '1px solid var(--border-light)' }}>
+        {rutas.map(([ruta, n]) => (
+          <div key={ruta} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 12px', borderRadius: 'var(--radius-full)', background: 'var(--bg-card)', border: '1px solid var(--border-subtle)' }}>
+            <span style={{ width: 9, height: 9, borderRadius: '50%', background: colorRuta[ruta] || 'var(--text-muted)' }} />
+            <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{ruta}</span>
+            <strong style={{ fontSize: 14, color: 'var(--text-primary)' }}>{n}</strong>
+          </div>
+        ))}
+        {sinPonderado > 0 && (
+          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{sinPonderado} activo(s) sin ponderado en la matriz</div>
+        )}
       </div>
     </div>
   );

@@ -40,6 +40,7 @@ const GROUP_META = {
 };
 
 function pct01(v) { return v == null ? null : Math.round(v * 100); }
+function topeCien(v) { return v == null ? null : Math.min(100, v); }
 function progressColor(p) {
   if (p == null) return '#475569';
   if (p >= 75) return '#10b981';
@@ -330,12 +331,22 @@ export default function FormationPage({ enrollments = [], formationProgress, att
         // 60% / mentorías 40% más dos bonos de 2.5%, y no renormaliza— y es el
         // número con el que se decidió quién aprobaba, así que manda ese.
         // Puede pasar de 100%: el denominador de cursos (8) es el mínimo exigido.
-        totalPonderado: cf.cierre
+        // En HS también manda el Excel desde el 2026-10-30: su "Total ponderado"
+        // es la nota oficial de certificación (≥70%) y ya no es la fórmula del
+        // motor —pondera 40/45/15 y suma bonos—, así que tampoco cuadra con las
+        // tres barras de arriba, que siguen siendo asistencia.
+        // Solo cae al cálculo propio si la matriz no trae total para la persona.
+        // Los dos Excel pasan de 100% por los bonos, pero en pantalla se topa en
+        // 100 (decisión del usuario, 2026-10-30: "no se ve bien"). Solo es
+        // presentación: certificar (≥70%) se decide en useApplicationsData con el
+        // valor crudo, y el tope no cambia a nadie de lado del umbral.
+        totalPonderado: topeCien(cf.cierre
           ? pct01(cf.cierre.total_ponderado)
-          : att ? att.totalPonderado : pct01(cf.total_ponderado),
+          : !esCirculos && cf.total_ponderado != null ? pct01(cf.total_ponderado)
+          : att ? att.totalPonderado : pct01(cf.total_ponderado)),
       };
     });
-  }, [datos.enrollments, datos.attendanceByCandidate]);
+  }, [datos.enrollments, datos.attendanceByCandidate, esCirculos]);
 
   // Las pestañas salen de los DATOS, no de una lista fija: un grupo se muestra
   // solo si alguien lo tiene como ruta actual. Así, cuando Activación termine de
