@@ -19,10 +19,7 @@ export default function FunnelChart({ data }) {
       case 'Elegibles':
         navigate('/candidatos', { state: { filterElegibilidad: 'Elegible' } });
         break;
-      case 'Senior':
-        navigate('/candidatos', { state: { filterNivel: 'Senior' } });
-        break;
-      case 'Junior':
+      case 'Activos':
         navigate('/formacion');
         break;
       default:

@@ -48,12 +48,6 @@ export default function DashboardPage({ metrics, applications, formationProgress
 
   const trendData = buildTrendData(applications);
 
-  // Top candidates list
-  const topCandidates = metrics.withFases
-    .filter(a => a.puntajeTotal !== null && a.puntajeTotal > 0)
-    .sort((a, b) => (b.puntajeTotal || 0) - (a.puntajeTotal || 0))
-    .slice(0, 6);
-
   return (
     <div className="animate-in">
       {/* Header */}
@@ -124,13 +118,6 @@ export default function DashboardPage({ metrics, applications, formationProgress
         />
       </div>
 
-      {/* Ecosistema: va justo debajo de las tarjetas porque su total (376) se
-          apoya en el de "Activos" (113) — leerlos seguidos es lo que hace
-          evidente de dónde sale la suma. */}
-      {continuidadCirculos && (
-        <ContinuidadCirculosCard datos={continuidadCirculos} activosHS={metrics.seleccionados?.totalActivos ?? 0} />
-      )}
-
       {/* Distribución de Seleccionados */}
       {metrics.seleccionados && (
         <div className="card" style={{ marginTop: 24 }}>
@@ -145,28 +132,19 @@ export default function DashboardPage({ metrics, applications, formationProgress
               Ver formación →
             </button>
           </div>
-          {/* Las dos rutas y los inactivados son el estado de HOY y suman los
-              seleccionados (44+67+28 = 139). La tarjeta de Activación es de otra
-              naturaleza: es un ACUMULADO histórico y su gente ya está contada
-              dentro de Junior, así que va con borde punteado para que no se lea
-              como una cuarta bolsa que suma. */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginTop: 12 }}>
+          {/* Tres tarjetas que suman los seleccionados: Senior + Junior + deserción.
+              Activación (fase de arranque, nivel Junior) va sumada dentro de Junior
+              por decisión del usuario (2026-12-03): ya no tiene tarjeta propia. */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 16, marginTop: 12 }}>
             {[
               { key: 'Senior', label: 'Ruta Senior', icon: '⭐', color: '#0d9488', bg: 'rgba(13,148,136,0.08)', bd: 'rgba(13,148,136,0.2)',
                 valor: metrics.seleccionados.activos.Senior || 0, sub: 'activos', destino: '/formacion' },
               { key: 'Junior', label: 'Ruta Junior', icon: '🌱', color: '#a78bfa', bg: 'rgba(124,58,237,0.08)', bd: 'rgba(124,58,237,0.2)',
-                valor: metrics.seleccionados.activos.Junior || 0, sub: 'activos', destino: '/formacion' },
-              // Cuántas personas fueron elegidas EN SU MOMENTO para el plan de
-              // activación. Mostrar aquí los activos de hoy daba 0 desde que las
-              // 20 migraron a Junior, y la estrategia parecía no haber existido.
-              { key: 'Activación', label: 'Estrategia de Activación', icon: '⚡', color: '#fbbf24', bg: 'rgba(245,158,11,0.08)', bd: 'rgba(245,158,11,0.2)',
-                valor: metrics.activacion?.total || 0,
-                sub: 'acumulado del proceso',
-                acumulado: true, destino: '/formacion' },
+                valor: (metrics.seleccionados.activos.Junior || 0) + (metrics.seleccionados.activos['Activación'] || 0),
+                sub: 'activos · incluye Activación', destino: '/formacion' },
               // Acumulado del proyecto: toda persona seleccionada que hoy está
               // fuera, con o sin motivo registrado. Es el mismo universo que
-              // lista /retiros, así que la tarjeta lleva allá. El porcentaje va
-              // AQUÍ y no en la de Activación: es la tasa de deserción.
+              // lista /retiros, así que la tarjeta lleva allá.
               { key: 'Deserción', label: 'Deserción del Programa', icon: '✖', color: '#f87171', bg: 'rgba(244,63,94,0.07)', bd: 'rgba(244,63,94,0.2)',
                 valor: metrics.seleccionados.totalInactivos,
                 sub: metrics.seleccionados.totalInactivos > 0
@@ -174,7 +152,7 @@ export default function DashboardPage({ metrics, applications, formationProgress
                   : 'sin deserciones', destino: '/retiros' },
             ].map(g => (
               <div key={g.key} onClick={() => navigate(g.destino)}
-                style={{ background: g.bg, border: `1px ${g.acumulado ? 'dashed' : 'solid'} ${g.bd}`, borderRadius: 12, padding: '18px 20px', cursor: 'pointer' }}>
+                style={{ background: g.bg, border: `1px solid ${g.bd}`, borderRadius: 12, padding: '18px 20px', cursor: 'pointer' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{g.label}</div>
                   <span style={{ fontSize: 20, opacity: 0.5 }}>{g.icon}</span>
@@ -184,58 +162,16 @@ export default function DashboardPage({ metrics, applications, formationProgress
               </div>
             ))}
           </div>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border-light)' }}>
-            ⚡ La Estrategia de Activación es nivel Junior y fue una fase de arranque, no un grupo permanente:
-            las <strong style={{ color: 'var(--text-secondary)' }}>{metrics.activacion?.total || 0}</strong> personas que pasaron por ella
-            ({metrics.activacion?.activos || 0} activas · {metrics.activacion?.inactivos || 0} inactivas) ya están contadas en las tarjetas de arriba.
-          </div>
         </div>
       )}
 
-      {/* Movimientos en el proceso formativo */}
-      {metrics.transiciones && (
-        <div className="card" style={{ marginTop: 24 }}>
-          <div className="card-header">
-            <div>
-              <div className="card-title">Movimientos en el Proceso Formativo</div>
-              <div className="card-subtitle">Cambios de nivel e inactivaciones a lo largo de la ejecución de formación en Platzi</div>
-            </div>
-            <button className="btn btn-secondary btn-sm" style={{ width: 'auto', padding: '6px 14px' }} onClick={() => navigate('/formacion')}>
-              Ver detalle →
-            </button>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginTop: 12 }}>
-            {[
-              { icon: '🔼', label: 'Ascendieron a Senior', sub: 'Junior → Senior', value: metrics.transiciones.ascensos, color: '#a78bfa', bg: 'rgba(124,58,237,0.08)', bd: 'rgba(124,58,237,0.2)' },
-              { icon: '🔽', label: 'Descendieron a Junior', sub: 'Senior → Junior', value: metrics.transiciones.descensos, color: '#fbbf24', bg: 'rgba(245,158,11,0.08)', bd: 'rgba(245,158,11,0.2)' },
-              // Misma cifra que la tarjeta de arriba (metrics.activacion.total):
-              // el acumulado de quienes ingresaron por activación, no los que
-              // siguen ahí — hoy no queda nadie con esa ruta.
-              { icon: '⚡', label: 'Estrategia de Activación', sub: 'Ingresaron por activación', value: metrics.transiciones.activacion, color: '#f59e0b', bg: 'rgba(245,158,11,0.06)', bd: 'rgba(245,158,11,0.18)' },
-              { icon: '✖', label: 'Desertaron del Programa', sub: `${metrics.seleccionados?.pctDesercion || 0}% de los seleccionados · ${inactivosSubtitle(metrics.transiciones.inactivosPorGrupo)}`, value: metrics.transiciones.inactivos, color: '#f87171', bg: 'rgba(244,63,94,0.07)', bd: 'rgba(244,63,94,0.2)' },
-            ].map((c, i) => (
-              <div key={i} onClick={() => navigate('/formacion')}
-                style={{ background: c.bg, border: `1px solid ${c.bd}`, borderRadius: 12, padding: '18px 20px', cursor: 'pointer' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                  <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{c.label}</div>
-                  <span style={{ fontSize: 20, opacity: 0.5 }}>{c.icon}</span>
-                </div>
-                <div style={{ fontSize: 42, fontWeight: 900, color: c.color, lineHeight: 1.1, marginTop: 6 }}>{c.value}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>{c.sub}</div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Middle Row: Funnel (replaces Donut) + Top Candidates */}
-      <div className="dashboard-grid">
-        {/* Funnel + Trend chart */}
+      {/* Funnel de selección + tendencia, a todo el ancho */}
+      <div style={{ marginTop: 24, marginBottom: 24 }}>
         <div className="card">
           <div className="card-header">
             <div>
               <div className="card-title">Funnel de Selección</div>
-              <div className="card-subtitle">Postulados, elegibles y distribución de seleccionados por ruta</div>
+              <div className="card-subtitle">Postulados, elegibles y activos en formación</div>
             </div>
           </div>
           <FunnelChart data={metrics.funnelData} />
@@ -262,48 +198,6 @@ export default function DashboardPage({ metrics, applications, formationProgress
               </ResponsiveContainer>
             </div>
           )}
-        </div>
-
-        {/* Top Candidates */}
-        <div className="card" style={{ display: 'flex', flexDirection: 'column' }}>
-          <div className="card-header">
-            <div>
-              <div className="card-title">Top Candidatos</div>
-              <div className="card-subtitle">Mayor puntaje total acumulado</div>
-            </div>
-          </div>
-          <div style={{ flex: 1 }}>
-            {topCandidates.length > 0 ? (
-              <>
-                {topCandidates.map((app, i) => {
-                  const colors = ['#7c3aed', '#0d9488', '#3b82f6', '#f97316', '#f43f5e', '#06b6d4'];
-                  return (
-                    <div className="list-item" key={app.id}>
-                      <div className="list-item-avatar" style={{ background: colors[i % colors.length] }}>
-                        {(app.candidate?.first_name?.[0] || '?')}{(app.candidate?.last_name?.[0] || '')}
-                      </div>
-                      <div className="list-item-info">
-                        <div className="list-item-name">{app.candidate?.first_name} {app.candidate?.last_name}</div>
-                        <div className="list-item-sub">Doc: {app.candidate?.document_number || 'S/N'}</div>
-                      </div>
-                      <div className="list-item-right">
-                        <div className="list-item-value">{app.puntajeTotal}/32</div>
-                        <div className="list-item-meta">P. Total</div>
-                      </div>
-                    </div>
-                  );
-                })}
-                <button className="view-all-btn" onClick={() => navigate('/candidatos')} style={{ marginTop: '16px' }}>
-                  Ver listado completo →
-                </button>
-              </>
-            ) : (
-              <div className="empty-state">
-                <div className="empty-state-icon">📊</div>
-                <div className="empty-state-text">Aún no hay puntajes asignados</div>
-              </div>
-            )}
-          </div>
         </div>
       </div>
 
@@ -560,52 +454,6 @@ export default function DashboardPage({ metrics, applications, formationProgress
             </div>
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-// Trazabilidad entre programas del ecosistema. Responde a "¿qué pasó con los que
-// se postularon y no quedaron?": una parte continuó en Círculos de Conocimiento.
-// La relación no está marcada en ningún campo — se deriva cruzando candidate_id,
-// así que este número se recalcula solo a medida que cambian ambos programas.
-function ContinuidadCirculosCard({ datos, activosHS }) {
-  const { totalCirculos } = datos;
-  const enFormacion = activosHS + totalCirculos;
-
-  // El total es la suma de los dos programas y no duplica a nadie: quien está
-  // matriculado en ambos figura con `elegido:false` en Horizontes Senior, así que
-  // no entra en su conteo de activos.
-  const bloques = [
-    { valor: totalCirculos, label: 'Círculos de Conocimiento', color: 'var(--accent-blue)' },
-    { valor: activosHS, label: 'Horizontes Senior', color: 'var(--accent-violet)' },
-  ];
-
-  return (
-    <div className="card" style={{ marginTop: 16, borderColor: 'rgba(124,58,237,0.22)' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-        <div style={{ fontSize: 11, letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--accent-violet)', fontWeight: 700 }}>
-          🔗 Ecosistema de formación
-        </div>
-        <div style={{
-          textAlign: 'right', padding: '10px 20px', borderRadius: 'var(--radius-full)',
-          background: 'var(--accent-violet-dim)', border: '1px solid rgba(124,58,237,0.3)', whiteSpace: 'nowrap',
-        }}>
-          <div style={{ fontSize: 32, fontWeight: 800, lineHeight: 1, color: 'var(--accent-violet)' }}>{enFormacion}</div>
-          <div style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 600, marginTop: 2 }}>en formación</div>
-        </div>
-      </div>
-
-      <div style={{ display: 'flex', gap: 12, marginTop: 16, flexWrap: 'wrap' }}>
-        {bloques.map((b) => (
-          <div key={b.label} style={{
-            flex: '1 1 220px', padding: '14px 16px', borderRadius: 'var(--radius-md)',
-            background: 'var(--bg-secondary)', borderLeft: `3px solid ${b.color}`,
-          }}>
-            <div style={{ fontSize: 30, fontWeight: 800, lineHeight: 1, color: b.color }}>{b.valor}</div>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', marginTop: 4 }}>{b.label}</div>
-          </div>
-        ))}
       </div>
     </div>
   );

@@ -678,8 +678,9 @@ export function useApplicationsData() {
     const funnelData = [
       { name: 'Postulados', value: total, color: '#7c3aed' },
       { name: 'Elegibles', value: elegibles.length, color: '#0d9488' },
-      { name: 'Junior', label: 'Junior (incl. Activación)', value: selActivos.Junior + selActivos['Activación'], base: elegibles.length, color: '#7c3aed' },
-      { name: 'Senior', value: selActivos.Senior, base: elegibles.length, color: '#0d9488' },
+      // El último paso es el total de activos hoy (Senior + Junior + Activación),
+      // sin abrir por ruta: la distribución por ruta ya está en sus tarjetas.
+      { name: 'Activos', value: seleccionados.totalActivos, color: '#7c3aed' },
     ];
 
     return {
